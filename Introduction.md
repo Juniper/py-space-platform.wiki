@@ -1,4 +1,4 @@
-# Introduction #
+# Design Goals #
 
 The design goals of this open source library are as follows:
 
