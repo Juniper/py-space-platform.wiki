@@ -3,23 +3,22 @@
 The design goals of this open source library are as follows:
 
 1. Encapsulate Junos Space API into a Python class named Space. It should be possible to access all Junos Space web services, collections, and resources hierarchically as members of this class.
+1. Maintain a *logical* mapping between the way Junos Space API is structured and the containment hierarchy of the Python objects provided by this library. This allows end users to refer to Junos Space API [documentation](http://www.juniper.net/techpubs/en_US/junos-space-sdk/13.3/apiref/index.html) to understand the API and easily map to objects in this library.
 1. Map resources and collections in Junos Space API to Python objects and manipulate them in a natural way.
 1. Map HTTP methods (GET, PUT, POST, DELETE) to methods on the Python objects representing resources and collections.
-1. Map "special" methods on resources (e.g. exec-rpc on a device) to a normal method on the corresponding Python object (e.g. device.exec_rpc())
 1. Avoid writing of XML/JSON parsing and formatting code as much as possible for the users of this library.
-1. Organize code in such a way that most of the heavy lifting is done in a few core classes, allowing contributors to easily add/enhance support for web services, collections, and resources by extending these classes and by supplying descriptions as YAML files.
-1. Maintain a *logical* mapping between the way Junos Space API is structured and the containment hierarchy of the Python objects provided by this library. This allows end users to refer to Junos Space API [documentation](http://www.juniper.net/techpubs/en_US/junos-space-sdk/13.3/apiref/index.html) to understand the API and easily map to objects in this library.  
+1. Organize code in such a way that most of the heavy lifting is done in a few core classes, allowing contributors to easily add/enhance support for web services, collections, and resources by supplying descriptions as YAML files.
 
 # Learning by an example#
-Let's look at an example to understand what this means. The following snippet imports the ***rest*** module from the package ***jnpr.space.platform.core*** and creates an instance of the class ***Space***. As you can see, we need to supply the URL of the Space server, a valid userid, and its password.  
+Let's look at an example to understand what this means. The following snippet imports the ***rest*** module from the package ***jnpr.space*** and creates an instance of the class ***Space***. As you can see, we need to supply the URL of the Space server, a valid userid, and its password.  
 
 ```
 #!python
 
-from jnpr.space.platform.core import rest
+from jnpr.space import rest
 
 my_space = rest.Space(url='https://10.1.1.1', user='super', passwd='juniper123')
-```
+```  
   
 The ***Space*** object encapsulates the URI */api/space* and provides access to all web-services contained under this URI. Let's say you want to access the ***tag-management*** service and get the list of all ***tags***. This can be done by the following line of code.
 
@@ -32,9 +31,9 @@ This line shows that:
 
 * The ***Space*** object contains a member named ***tag_management***. This member object provides access to the *Tag Management* service at */api/space/tag-management*.
 * This object in turn contains a member named ***tags***. This represents the collection at */api/space/tag-management/tags*.
-* You can perform an HTTP GET on this collection by invoking the *get()* method on this object.
+* You need to perform an HTTP GET on this collection object to get the *tag* resources. This can be done by invoking the *get()* method on the collection object.
 
-The ***get()*** method returns a list of Python objects, each object representing a *tag*. You can access the attributes of the *tag* object as if they were direct members of the *tag* object. For example, the following lines of code print out the ***name*** and ***type*** of each *tag* object.
+The ***get()*** method returns a list of Python objects, each object representing a *tag* resource. You can access the attributes of the *tag* resource as if they were direct members of the *tag* Python object. For example, the following lines of code print out the ***name*** and ***type*** of each *tag* resource. Notice that there is no XML/JSON parsing that you need to do.
 
 ```
 #!python
@@ -59,22 +58,22 @@ Notice the use of a dictionary to express the filtering criteria. The above call
 tags_list = my_space.tag_management.tags.get(filter_="(name eq 'MyTag') and (type eq 'public')")
 ```
 
-When performing *get*s on a collection of resources, you can also opt to get page-by-page, by supplying the **start** and **limit** arguments. These correspond to the *start* and *limit* conditions of the Junos Space paging criteria as described in the [documentation](http://www.juniper.net/techpubs/en_US/junos-space-sdk/13.3/apiref/com.juniper.junos_space.sdk.help/html/reference/Commonbehav.html#step10). The following line of code gets the first 10 public tags from Junos Space:
+When performing *get*s on a collection of resources, you can also opt to get resources page-by-page, by supplying the **start** and **limit** values for paging inside a dictionary. These correspond to the *start* and *limit* conditions of the Junos Space paging criteria as described in the [documentation](http://www.juniper.net/techpubs/en_US/junos-space-sdk/13.3/apiref/com.juniper.junos_space.sdk.help/html/reference/Commonbehav.html#step10). The following line of code gets the first 10 public tags from Junos Space:
  
 ```
 #!python
 tags_list = my_space.tag_management.tags.get(filter_="type eq 'public'",
-               start=0, limit=10)
+               paging={'start': 0, 'limit': 10})
 ```
 ## Creating a Resource   
 
-Now let's say you want to create a new tag. The following lines of code will do the trick. Essentially, you instantiate an empty ***Tag*** object and assign attribute values to it. Then you invoke the ***post()*** method on the ***tags*** collection, supplying the new ***Tag*** object as an argument. This internally invokes HTTP POST on */api/space/tag-management/tags* to create a new tag with the given name and type. The request body for the POST method is automatically created by formatting the object in XML format.
+Now let's say you want to create a new tag. The following lines of code will do the trick. Essentially, you instantiate an empty ***Resource*** object and assign attribute values to it. You can use the ***factory.make_resource()*** method to instantiate a ***Resource***. As you can see, you need to supply the *type_name* of the resource and the *rest_end_point* to this method. Then you invoke the ***post()*** method on the ***tags*** collection, supplying the new resource as an argument. This internally invokes HTTP POST on */api/space/tag-management/tags* to create a new tag with the given name and type. The request body for the POST method is automatically created by formatting the object in XML format.
 
 ```
 #!python
-from jnpr.space.platform.tag_management import tags
+from jnpr.space import factory
 
-new_tag = tags.Tag()
+new_tag = factory.make_resource(type_name='tag_management.tag', rest_end_point=my_space)
 new_tag.name = 'NewTag'
 new_tag.type = 'private'
 new_tag = my_space.tag_management.tags.post(new_tag)
@@ -114,26 +113,28 @@ for tgt in targets_list:
     print tgt.href, tgt.type
 ```
 
-Let's say you want to assign **my_tag** to a device whose URI is available in the variable device_href. You can do it as shown below:
+Let's say you want to assign *my_tag* to a device whose URI is available in the variable device_href. You can do it as shown below. Essentially, you create a new *tag_management.target* resource and *post* it to the *targets* collection under *my_tag*
 
 ```
 #!python
-tgt = tags.Target()
+tgt = factory.make_resource(type_name='tag_management.target', rest_end_point=my_space)
 tgt.href = device_href
 my_tag.targets.post(tgt)
 ```
 
-You can also assign a tag to multiple resources at the same time. For example, the following code snippet assigns **my_tag** to 2 devices (inside the list called **devices_list**). As you can see, we supply a list of 2 **TagTarget** objects to the **post()** method. Each **Target** object is initialized using the **attrs_dict** argument (this is a special argument defined by this library).
+You can also assign a tag to multiple resources at the same time. For example, the following code snippet assigns *my_tag* to 2 devices (inside the list called *devices_list*). As you can see, we supply a list of 2 *tag_management.target* resources to the *post()* method. Each *tag_management.target* object is initialized using the *attributes* argument (this is a special argument defined by this library).
 
 ```
 #!python
 my_tag.targets.post([
-                  tags.Target(attrs_dict={'href': devices_list[0].href}),
-                  tags.Target(attrs_dict={'href': devices_list[1].href})
-               ])
+                  factory.make_resource(type_name='tag_management.target',
+                                        attributes={'href': devices_list[0].href}),
+                  factory.make_resource(type_name='tag_management.target',
+                                        attributes={'href': devices_list[1].href})
+                   ])
 ```
 
-You can remove a tag assignment by deleting the corresponding **Target** object. For example, the following code snippet removes **my_tag** from all targets to which it has been previously assigned.
+You can remove a tag assignment by deleting the corresponding *target* resource. For example, the following code snippet removes *my_tag* from all targets to which it has been previously assigned.
 
 ```
 #!python
@@ -148,8 +149,7 @@ Now let's look at a complete example that uses **Tag Management** and **Device M
 
 ```
 #!python
-from jnpr.space.platform.core import rest
-from jnpr.space.platform.tag_management import tags
+from jnpr.space import rest, factory
 
 if __name__ == "__main__":
     # Create a Space REST end point
@@ -157,7 +157,7 @@ if __name__ == "__main__":
                            user='super', passwd='mypassword')
 
     # Create a new public tag named 'Bangalore'
-    new_tag = tags.Tag(my_space)
+    new_tag = factory.make_resource(type_name='tag_management.tag', rest_end_point=my_space)
     new_tag.name = 'Bangalore'
     new_tag.type = 'public'
     new_tag = my_space.tag_management.tags.post(new_tag)
@@ -167,6 +167,8 @@ if __name__ == "__main__":
     devices_list = my_space.device_management.devices.get(filter_=filter_str)
     for d in devices_list:
         # Assign the tag to each device
-        new_tag.targets.post(tags.Target(attrs_dict={'href': d.href}))
+        new_tag.targets.post(factory.make_resource(type_name='tag_management.target',
+                                                   attributes={'href': d.href})
+                            )
 
 ```
