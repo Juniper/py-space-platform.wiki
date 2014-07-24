@@ -4,7 +4,7 @@ The design goals of this open source library are as follows:
 
 1. Encapsulate Junos Space API into a Python class named Space. It should be possible to access all Junos Space web services, collections, and resources hierarchically as members of this class.
 1. Maintain a *logical* mapping between the way Junos Space API is structured and the containment hierarchy of the Python objects provided by this library. This allows end users to refer to Junos Space API [documentation](http://www.juniper.net/techpubs/en_US/junos-space-sdk/13.3/apiref/index.html) to understand the API and easily map to objects in this library.
-1. Map resources and collections in Junos Space API to Python objects and manipulate them in a natural way.
+1. Map resources and collections in Junos Space API to Python objects and operate on them in a natural way.
 1. Map HTTP methods (GET, PUT, POST, DELETE) to methods on the Python objects representing resources and collections.
 1. Avoid writing of XML/JSON parsing and formatting code as much as possible for the users of this library.
 1. Organize code in such a way that most of the heavy lifting is done in a few core classes, allowing contributors to easily add/enhance support for web services, collections, and resources by supplying descriptions as YAML files.
@@ -29,11 +29,11 @@ tags_list = my_space.tag_management.tags.get()
 
 This line shows that:
 
-* The ***Space*** object contains a member named ***tag_management***. This member object provides access to the *Tag Management* service at */api/space/tag-management*.
-* This object in turn contains a member named ***tags***. This represents the collection at */api/space/tag-management/tags*.
+* The ***Space*** object contains an attribute named ***tag_management***. This object provides access to the *Tag Management* service at */api/space/tag-management*. (Notice that hyphens are replaced by underscores in the naming of attributes.)
+* This object in turn contains an attribute named ***tags***. This represents the collection at */api/space/tag-management/tags*.
 * You need to perform an HTTP GET on this collection object to get the *tag* resources. This can be done by invoking the *get()* method on the collection object.
 
-The ***get()*** method returns a list of Python objects, each object representing a *tag* resource. You can access the attributes of the *tag* resource as if they were direct members of the *tag* Python object. For example, the following lines of code print out the ***name*** and ***type*** of each *tag* resource. Notice that there is no XML/JSON parsing that you need to do.
+The ***get()*** method returns a list of Python objects, each object representing a *tag* resource. You can access the attributes of the *tag* resource as if they were direct attributes of the *tag* Python object. For example, the following lines of code print out the ***name*** and ***type*** of each *tag* resource. Notice that there is no XML/JSON parsing that you need to do.
 
 ```
 #!python
@@ -81,7 +81,7 @@ new_tag = my_space.tag_management.tags.post(new_tag)
 
 ## Modifying a Resource   
 
-You can modify a resource easily by setting new values for its data members and invoking the **put()** method on it. Below is an example that modifies the name and type of the *new_tag* object that we created in the previous example. The put() method invocation results in an HTTP PUT on */api/space/tag-management/tags/{id}* - i.e. the *href* of the new_tag object. The request body for the PUT method is automatically created by formatting the object in XML format.
+You can modify a resource easily by setting new values for its attributes and invoking the **put()** method on it. Below is an example that modifies the name and type of the *new_tag* object that we created in the previous example. The put() method invocation results in an HTTP PUT on */api/space/tag-management/tags/{id}* - i.e. the *href* of the new_tag object. The request body for the PUT method is automatically created by formatting the object in XML format.
 
 ```
 #!python
@@ -145,30 +145,44 @@ for tgt in targets_list:
 
 ## A Complete Example  
 
-Now let's look at a complete example that uses **Tag Management** and **Device Management** services of Junos Space API. In this example, we create a new public tag named *'Bangalore'* and assign it to all devices whose name contains the string *'-BLR-'*.
+Now let's look at a complete example that uses **Tag Management** and **Device Management** services of Junos Space API. In this example, we tag each device based on the snmp/location that is configured on it.
 
 ```
 #!python
 from jnpr.space import rest, factory
 
-if __name__ == "__main__":
+def main():
     # Create a Space REST end point
-    my_space = rest.Space(url='https://10.1.1.1',
-                           user='super', passwd='mypassword')
+    my_space = rest.Space(url='http://localhost:8080',
+                          user='super', passwd='juniper123')
 
-    # Create a new public tag named 'Bangalore'
-    new_tag = factory.make_resource(type_name='tag_management.tag', rest_end_point=my_space)
-    new_tag.name = 'Bangalore'
-    new_tag.type = 'public'
-    new_tag = my_space.tag_management.tags.post(new_tag)
-
-    # Get all devices from Space matching a filter
-    filter_str = "name contains '-BLR-'"
-    devices_list = my_space.device_management.devices.get(filter_=filter_str)
+    # Get all devices
+    devices_list = my_space.device_management.devices.get()
     for d in devices_list:
-        # Assign the tag to each device
-        new_tag.targets.post(factory.make_resource(type_name='tag_management.target',
-                                                   attributes={'href': d.href})
-                            )
+        # Get the snmp/location configured on each device
+        c = d.configurations.expanded.post(xpaths=['configuration/snmp/location'])
+        if c.configuration.location:
+            # Tag the device with the configured location
+            tag_device(my_space, d, c.configuration.location)
 
+def tag_device(spc, device, tag_name):
+    try:
+        # Check if a tag exists already with the given name
+        tag = spc.tag_management.tags.get(filter_={'name': tag_name})[0]
+    except:
+        # Create a new public tag with the given name
+        tag = factory.make_resource('tag_management.tag', spc)
+        tag.name, tag.type = tag_name, 'public'
+        tag = spc.tag_management.tags.post(tag)
+
+    """
+    Create a new target for this tag, pointing to the given device.
+    In other words, assign this tag to this device
+    """
+    target = factory.make_resource('tag_management.target', spc)
+    target.href = device.href
+    tag.targets.post(target)
+
+if __name__ == "__main__":
+    main()
 ```
