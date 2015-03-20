@@ -19,8 +19,7 @@ All HTTP interactions with Junos Space are managed by the **Space** class in the
 
 Applications that are hosted on Junos Space platform are represented by instances of the **Application** class in the `jnpr.space.application` module. A **Space** object contains one **Application** object for each hosted application and allows you to access the object using the name of the application. For example, *Service Now* application API has the URL `/api/juniper/servicenow`. If *my_space* is a *Space* object, you can access the contained *Service Now* application as:
 
-```
-#!python
+```python
 
 my_space.servicenow
 ```
