@@ -1,5 +1,3 @@
-# Overall Design #
-
 In this section we will take a look at the overall design of the SpaceEZ library. The main design goals are as follows:
 
 1. Encapsulate Junos Space API into a Python class named Space. It should be possible to access all Junos Space web services, collections, and resources hierarchically as members of this class.
